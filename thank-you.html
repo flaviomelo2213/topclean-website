@@ -41,11 +41,27 @@
   <a href="/" class="btn">← Back to Home</a>
 </div>
 
-<!-- Google Ads conversion event -->
+<!-- Google Ads conversion event: only after a real form submission (?lid=), once per lead -->
 <script>
-  gtag('event', 'conversion', {
-    'send_to': 'AW-17992608875/ads_conversion_Enviar_formul_rio_de_le_1'
-  });
+  (function(){
+    var m = /[?&]lid=(L[a-z0-9]{6,24})(?:&|$)/.exec(window.location.search);
+    if (m) {
+      gtag('event', 'conversion', {
+        'send_to': 'AW-17992608875/ads_conversion_Enviar_formul_rio_de_le_1',
+        'transaction_id': m[1]
+      });
+      try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+    }
+    document.addEventListener('click', function(e){
+      var a = e.target && e.target.closest && e.target.closest('a[href^="tel:"],a[href^="sms:"]');
+      if (!a) return;
+      var href = a.getAttribute('href') || '';
+      gtag('event', href.indexOf('sms:') === 0 ? 'sms_click' : 'phone_click', {
+        phone_line: href.replace(/\D/g,'').slice(-10) === '8545006258' ? 'official' : 'secondary',
+        link_location: 'thank_you'
+      });
+    }, true);
+  })();
 </script>
 </body>
 </html>

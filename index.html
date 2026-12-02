@@ -1230,23 +1230,36 @@ function getUTMs(){
     utm_campaign:p.get('utm_campaign')||'',utm_content:p.get('utm_content')||'',
     utm_term:p.get('utm_term')||'',gclid:p.get('gclid')||'',fbclid:p.get('fbclid')||''};
 }
-function fireTracking(source){
-  try{if(window.gtag)gtag('event','generate_lead',{method:source});}catch(e){}
+// ── Tracking (Google Ads AW-17992608875) — never send personal data in events ──
+// Form leads: conversion fires on /thank-you.html only when ?lid= is present.
+// Chat leads: conversion fires here (chat has no redirect). transaction_id dedupes.
+var ADS_LEAD_SEND_TO='AW-17992608875/ads_conversion_Enviar_formul_rio_de_le_1';
+function trackEvent(name,params){try{if(window.gtag)gtag('event',name,params||{});}catch(e){}}
+function newLeadId(){return 'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function linkLocation(el){
+  var s=el&&el.closest&&el.closest('nav,footer,section[id],div[id],[class*="lang-bar"]');
+  return s?(s.id||(typeof s.className==='string'&&s.className.split(' ')[0])||s.tagName.toLowerCase()):'page';
+}
+function fireTracking(source,leadId){
+  trackEvent('generate_lead',{method:source});
+  trackEvent(source==='chat'?'lead_chat_success':'lead_form_success',{method:source});
+  if(source==='chat'){trackEvent('conversion',{send_to:ADS_LEAD_SEND_TO,transaction_id:leadId});}
   try{if(window.fbq)fbq('track','Lead');}catch(e){}
 }
 function submitLeadToAPI(payload,source){
+  var leadId=newLeadId();
   var utms=getUTMs();
   var enriched=Object.assign({},payload,utms,{
     source:source,page_url:window.location.href,
     timestamp:new Date().toISOString()
   });
   var configured=(WEB3FORMS_KEY!=='COLOQUE_SUA_CHAVE_WEB3FORMS_AQUI');
-  if(!configured){fireTracking(source);return Promise.resolve({success:true,demo:true});}
+  if(!configured){fireTracking(source,leadId);return Promise.resolve({success:true,demo:true,lead_id:leadId});}
   return fetch('https://api.web3forms.com/submit',{
     method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},
     body:JSON.stringify(enriched)
   }).then(function(r){return r.json();})
-    .then(function(d){if(d.success)fireTracking(source);return d;})
+    .then(function(d){if(d.success){fireTracking(source,leadId);d.lead_id=leadId;}return d;})
     .catch(function(e){console.error('Web3Forms error',e);return{success:false};});
 }
 
@@ -1281,7 +1294,7 @@ function submitQuoteForm(ev){
   submitLeadToAPI(payload,'free_quote')
     .then(function(d){
       if(d.success||d.demo){
-        window.location.href='/thank-you.html';
+        window.location.href='/thank-you.html'+(d.lead_id?'?lid='+encodeURIComponent(d.lead_id):'');
       } else {
         btn.disabled=false;
         btn.textContent=es?'🚀 Obtener Cotización Gratis':'🚀 Get My Free Quote';
@@ -1299,9 +1312,10 @@ var chatOpen=false,chatPhase='',chatLead={};
 function toggleChat(){
   chatOpen=!chatOpen;
   document.getElementById('chatWindow').classList.toggle('open',chatOpen);
+  if(chatOpen)trackEvent('chat_open');
   if(chatOpen&&chatPhase==='')startChat();
 }
-function openChat(){toggleChat();}
+function openChat(){trackEvent('quote_click',{cta:'hero_chat',link_location:'hero'});toggleChat();}
 function isES(){return false;}
 
 function setInputActive(on){
@@ -1790,6 +1804,7 @@ function showFallback(es){
 // ── Estimate scroll ───────────────────────────────────────────
 function openEstimate(e){
   if(e)e.preventDefault();
+  trackEvent('quote_click',{cta:'estimate_form',link_location:linkLocation(e&&e.currentTarget)});
   var el=document.getElementById('estimate');
   if(!el)return;
   el.classList.add('visible');
@@ -1801,6 +1816,14 @@ function openEstimate(e){
     if(inp)inp.focus();
   },650);
 }
+// ── Phone / SMS click tracking (delegated; covers chat links too) ──
+document.addEventListener('click',function(e){
+  var a=e.target&&e.target.closest&&e.target.closest('a[href^="tel:"],a[href^="sms:"]');
+  if(!a)return;
+  var href=a.getAttribute('href')||'';
+  var line=href.replace(/\D/g,'').slice(-10)==='8545006258'?'official':'secondary';
+  trackEvent(href.indexOf('sms:')===0?'sms_click':'phone_click',{phone_line:line,link_location:linkLocation(a)});
+},true);
 (function(){
   function goEstimate(){
     if(location.hash==='#estimate'){
